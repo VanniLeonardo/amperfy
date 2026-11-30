@@ -21,6 +21,7 @@
 
 import AmperfyKit
 import CoreData
+import SwiftUI
 import UIKit
 
 // MARK: - SearchSection
@@ -31,12 +32,26 @@ public enum SearchSection: Int, CaseIterable {
   case Album
   case Playlist
   case Song
+  /// songs and albums found by the server's receiver (see `OnlineSearch`), not library objects
+  case Online
+}
+
+// MARK: - SearchItem
+
+enum SearchItem: Hashable, Sendable {
+  case object(NSManagedObjectID)
+  case online(String)
 }
 
 // MARK: - SearchDiffableDataSource
 
-class SearchDiffableDataSource: BasicUITableViewDiffableDataSource {
+class SearchDiffableDataSource: UITableViewDiffableDataSource<Int, SearchItem> {
   public var searchVC: SearchVC!
+
+  /// swipe actions need editable rows; online rows have none
+  override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+    SearchSection(rawValue: indexPath.section) != .Online
+  }
 
   override func tableView(
     _ tableView: UITableView,
@@ -58,6 +73,8 @@ class SearchDiffableDataSource: BasicUITableViewDiffableDataSource {
       return "Albums"
     case .Song:
       return "Songs"
+    case .Online:
+      return "Online"
     case .none:
       return ""
     }
@@ -78,6 +95,11 @@ class SearchVC: BasicTableViewController {
   fileprivate var albums: [Album] = []
   fileprivate var playlists: [Playlist] = []
   fileprivate var songs: [Song] = []
+  fileprivate var online: [OnlineSearchResult] = []
+  private var onlineSearchTask: Task<(), Never>?
+  /// the online result the server is downloading right now
+  private var onlineFetchingId: String?
+  private static let onlineCellId = "OnlineSearchRow"
 
   private var userButton: UIButton?
   private var userBarButtonItem: UIBarButtonItem?
@@ -110,35 +132,36 @@ class SearchVC: BasicTableViewController {
   /// `reloadingSections`: sections whose header changed (applying a snapshot doesn't update the
   /// headers of unchanged sections)
   func updateDataSource(animated: Bool, reloadingSections: [SearchSection] = []) {
-    guard let dataSource = tableView?.dataSource as? UITableViewDiffableDataSource<
-      Int,
-      NSManagedObjectID
-    > else {
+    guard let dataSource = diffableDataSource else {
       assertionFailure("The data source has not implemented snapshot support while it should")
       return
     }
-    var snapshot = dataSource.snapshot() as NSDiffableDataSourceSnapshot<Int, NSManagedObjectID>
+    var snapshot = dataSource.snapshot()
     snapshot.deleteAllItems()
     snapshot.appendSections(SearchSection.allCases.compactMap { $0.rawValue })
     snapshot.appendItems(
-      searchHistory.compactMap { $0.managedObject.objectID },
+      searchHistory.map { .object($0.managedObject.objectID) },
       toSection: SearchSection.History.rawValue
     )
     snapshot.appendItems(
-      artists.compactMap { $0.managedObject.objectID },
+      artists.map { .object($0.managedObject.objectID) },
       toSection: SearchSection.Artist.rawValue
     )
     snapshot.appendItems(
-      albums.compactMap { $0.managedObject.objectID },
+      albums.map { .object($0.managedObject.objectID) },
       toSection: SearchSection.Album.rawValue
     )
     snapshot.appendItems(
-      playlists.compactMap { $0.managedObject.objectID },
+      playlists.map { .object($0.managedObject.objectID) },
       toSection: SearchSection.Playlist.rawValue
     )
     snapshot.appendItems(
-      songs.compactMap { $0.managedObject.objectID },
+      songs.map { .object($0.managedObject.objectID) },
       toSection: SearchSection.Song.rawValue
+    )
+    snapshot.appendItems(
+      online.map { .online($0.id) },
+      toSection: SearchSection.Online.rawValue
     )
     snapshot.reloadSections(reloadingSections.map(\.rawValue))
     dataSource.apply(snapshot, animatingDifferences: animated)
@@ -160,6 +183,7 @@ class SearchVC: BasicTableViewController {
     tableView.register(nibName: GenericTableCell.typeName)
     tableView.register(nibName: GenericTableCell.typeName)
     tableView.register(nibName: PlayableTableCell.typeName)
+    tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.onlineCellId)
     tableView.reloadOnTextSizeChange()
     tableView.sectionHeaderHeight = 0.0
     tableView.estimatedSectionHeaderHeight = 0.0
@@ -179,7 +203,7 @@ class SearchVC: BasicTableViewController {
         return self.albums[indexPath.row]
       case .Song:
         return self.songs[indexPath.row]
-      case .none:
+      case .Online, .none:
         return nil
       }
     }
@@ -201,7 +225,7 @@ class SearchVC: BasicTableViewController {
       case .Song:
         let entity = self.songs[indexPath.row]
         return PlayContext(containable: entity)
-      case .none:
+      case .Online, .none:
         return nil
       }
     }
@@ -234,11 +258,9 @@ class SearchVC: BasicTableViewController {
     super.viewIsAppearing(animated)
     extendSafeAreaToAccountForMiniPlayer()
     appDelegate.userStatistics.visited(.search)
-    // "Online" needs the receiver next to the server, which Listening Reports stands for
     configureSearchController(
       placeholder: "Search in \"Library\"",
-      scopeButtonTitles: ["All", "Cached"] +
-        (appDelegate.storage.settings.user.isListenReportEnabled ? ["Online"] : [])
+      scopeButtonTitles: ["All", "Cached"]
     )
     // the scope bar exists only from here: on its first appearance the base could not select Cached
     if appDelegate.storage.settings.user.isOfflineMode,
@@ -333,7 +355,7 @@ class SearchVC: BasicTableViewController {
     case .Song:
       let song = songs[indexPath.row]
       completionHandler(SwipeActionContext(containable: song))
-    case .none:
+    case .Online, .none:
       completionHandler(nil)
     }
   }
@@ -395,6 +417,14 @@ class SearchVC: BasicTableViewController {
       let song = songs[indexPath.row]
       cell.display(playable: song, playContextCb: convertCellViewToPlayContext, rootView: self)
       return cell
+    case .Online:
+      let cell = tableView.dequeueReusableCell(withIdentifier: Self.onlineCellId, for: indexPath)
+      let result = online[indexPath.row]
+      let isFetching = result.id == onlineFetchingId
+      cell.contentConfiguration = UIHostingConfiguration {
+        OnlineSearchRow(result: result, isFetching: isFetching)
+      }
+      return cell
     case .none:
       return UITableViewCell()
     }
@@ -453,6 +483,9 @@ class SearchVC: BasicTableViewController {
         .tableSectionHeightLarge : 0
     case .Song:
       return (isSearchActive && !songs.isEmpty) ? CommonScreenOperations.tableSectionHeightLarge : 0
+    case .Online:
+      return (isSearchActive && !online.isEmpty) ? CommonScreenOperations
+        .tableSectionHeightLarge : 0
     case .none:
       return 0.0
     }
@@ -482,6 +515,8 @@ class SearchVC: BasicTableViewController {
       return GenericTableCell.rowHeight
     case .Song:
       return PlayableTableCell.rowHeight
+    case .Online:
+      return UITableView.automaticDimension
     case .none:
       return 0.0
     }
@@ -520,6 +555,9 @@ class SearchVC: BasicTableViewController {
     case .Song:
       let song = songs[indexPath.row]
       let _ = appDelegate.storage.main.library.createOrUpdateSearchHistory(container: song)
+    case .Online:
+      tableView.deselectRow(at: indexPath, animated: true)
+      openOnline(online[indexPath.row])
     case .none: break
     }
     appDelegate.storage.main.library.saveContext()
@@ -534,16 +572,8 @@ class SearchVC: BasicTableViewController {
 
   override func updateSearchResults(for searchController: UISearchController) {
     guard let searchText = searchController.searchBar.text, let accountObjectId else { return }
-    if searchController.searchBar.selectedScopeButtonIndex == 2 {
-      // "Online" has its own screen: the rows here are library objects. The bar goes back to "All".
-      searchController.searchBar.selectedScopeButtonIndex = 0
-      navigationController?.pushViewController(
-        OnlineSearchVC(account: account, text: searchText),
-        animated: true
-      )
-      return
-    }
     searchTaskRunner.cancelAll()
+    onlineSearchTask?.cancel()
     if !searchText.isEmpty, !searchController.searchBar.isCachedScopeSelected {
       searchTaskRunner.runRemoteSearch(searchText: searchText) { do {
         try await self.appDelegate.getMeta(self.account.info).librarySyncer
@@ -571,7 +601,9 @@ class SearchVC: BasicTableViewController {
         accountObjectId: accountObjectId,
         onlyCached: false
       )
+      runOnlineSearch(searchText: searchText)
     } else if !searchText.isEmpty, searchController.searchBar.isCachedScopeSelected {
+      online = []
       runLibrarySearch(
         searchText: searchText,
         accountObjectId: accountObjectId,
@@ -584,10 +616,78 @@ class SearchVC: BasicTableViewController {
       albums = []
       playlists = []
       songs = []
+      online = []
       tableView.separatorStyle = .singleLine
       updateDataSource(animated: false)
       updateContentUnavailable()
     }
+  }
+
+  /// Songs and albums from the server's receiver, below the library's own matches (which are
+  /// there at once). Needs the receiver, which the Listening Reports setting stands for. The
+  /// results of the previous text stay until the new ones arrive.
+  private func runOnlineSearch(searchText: String) {
+    guard appDelegate.storage.settings.user.isListenReportEnabled,
+          appDelegate.storage.settings.user.isOnlineMode
+    else {
+      online = []
+      return
+    }
+    onlineSearchTask = Task { @MainActor [weak self] in
+      // typing on cancels this wait: one request per pause, not one per letter
+      try? await Task.sleep(nanoseconds: 400_000_000)
+      guard !Task.isCancelled, let self else { return }
+      let found = await appDelegate.getMeta(account.info).onlineSearch.search(searchText) ?? []
+      guard !Task.isCancelled, searchText == searchController.searchBar.text else { return }
+      // the table needs every row to have its own id
+      var seen = Set<String>()
+      online = found.filter { seen.insert($0.id).inserted }
+      isSearchActive = true
+      searchHistory = []
+      updateDataSource(animated: false, reloadingSections: [.Online])
+      updateContentUnavailable()
+    }
+  }
+
+  /// Plays an online song, or opens an online album, once the server has fetched it
+  private func openOnline(_ result: OnlineSearchResult) {
+    guard onlineFetchingId == nil else { return }
+    setOnlineFetching(result.id)
+    Task { @MainActor in
+      let onlineSearch = appDelegate.getMeta(account.info).onlineSearch
+      if result.isAlbum {
+        let album = await onlineSearch.album(for: result)
+        setOnlineFetching(nil)
+        if let album {
+          navigationController?.pushViewController(
+            AppStoryboard.Main.segueToAlbumDetail(account: account, album: album),
+            animated: true
+          )
+          return
+        }
+      } else {
+        let song = await onlineSearch.song(for: result)
+        setOnlineFetching(nil)
+        if let song {
+          appDelegate.player.play(context: PlayContext(containable: song))
+          return
+        }
+      }
+      appDelegate.eventLogger.info(
+        topic: "Online Search",
+        message: "\"\(result.title)\" could not be fetched"
+      )
+    }
+  }
+
+  /// Shows or hides the progress indicator of an online row
+  private func setOnlineFetching(_ id: String?) {
+    let changed = [onlineFetchingId, id].compactMap { $0 }.map { SearchItem.online($0) }
+    onlineFetchingId = id
+    guard let diffableDataSource else { return }
+    var snapshot = diffableDataSource.snapshot()
+    snapshot.reconfigureItems(changed.filter { snapshot.indexOfItem($0) != nil })
+    diffableDataSource.apply(snapshot, animatingDifferences: false)
   }
 
   /// Searches the local library and displays the best matches
@@ -678,7 +778,7 @@ class SearchVC: BasicTableViewController {
 
   func updateContentUnavailable() {
     if isSearchActive {
-      if artists.isEmpty, albums.isEmpty, playlists.isEmpty, songs.isEmpty {
+      if artists.isEmpty, albums.isEmpty, playlists.isEmpty, songs.isEmpty, online.isEmpty {
         contentUnavailableConfiguration = UIContentUnavailableConfiguration.search()
       } else {
         contentUnavailableConfiguration = nil

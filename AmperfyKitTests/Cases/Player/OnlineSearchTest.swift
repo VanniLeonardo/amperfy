@@ -46,14 +46,18 @@ class OnlineSearchTest: XCTestCase {
   func testDecodesTheReceiversAnswer() {
     let json = """
     {"results": [
-      {"id": "qtz8L-gICzA", "title": "Mariella", "artist": "Khruangbin, Leon Bridges", "album": "Texas Moon",
-       "duration": 311, "cover": "https://example.org/c.jpg", "song": null},
-      {"id": "VFXR6pUMjUU", "title": "Texas Sun", "artist": "", "album": "", "duration": 0, "cover": "",
-       "song": "0XuNSl7OEDAERRnHfAPKdu"}
+      {"kind": "song", "id": "qtz8L-gICzA", "title": "Mariella", "artist": "Khruangbin, Leon Bridges",
+       "album": "Texas Moon", "year": "", "duration": 311, "cover": "https://example.org/c.jpg", "song": null},
+      {"kind": "song", "id": "VFXR6pUMjUU", "title": "Texas Sun", "artist": "", "album": "", "year": "",
+       "duration": 0, "cover": "", "song": "0XuNSl7OEDAERRnHfAPKdu"},
+      {"kind": "album", "id": "MPREb_m7saomf2NFN", "title": "AM", "artist": "Arctic Monkeys", "album": "",
+       "year": "2013", "duration": 0, "cover": "", "song": null}
     ]}
     """
     let results = OnlineSearch.decodeResults(Data(json.utf8))
-    XCTAssertEqual(results?.count, 2)
+    XCTAssertEqual(results?.count, 3)
+    XCTAssertEqual(results?.map(\.isAlbum), [false, false, true])
+    XCTAssertEqual(results?[2].year, "2013")
     XCTAssertEqual(results?[0].id, "qtz8L-gICzA")
     XCTAssertEqual(results?[0].duration, 311)
     XCTAssertNil(results?[0].song)
@@ -63,8 +67,8 @@ class OnlineSearchTest: XCTestCase {
 
   func testAFetchedSongIsCreatedOnceAndFoundAgain() {
     let result = OnlineSearchResult(
-      id: "qtz8L-gICzA", title: "Mariella", artist: "Khruangbin", album: "Texas Moon",
-      duration: 311, cover: "", song: nil
+      kind: "song", id: "qtz8L-gICzA", title: "Mariella", artist: "Khruangbin",
+      album: "Texas Moon", year: "", duration: 311, cover: "", song: nil
     )
     let songCount = library.getSongCount(for: account)
 
@@ -84,10 +88,23 @@ class OnlineSearchTest: XCTestCase {
   func testASongTheLibraryHasPlaysWithoutAFetch() async {
     let owned = library.getSong(for: account, id: cdHelper.seeder.songs[0].id)!
     let result = OnlineSearchResult(
-      id: "qtz8L-gICzA", title: "x", artist: "", album: "", duration: 0, cover: "", song: owned.id
+      kind: "song", id: "qtz8L-gICzA", title: "x", artist: "", album: "", year: "", duration: 0,
+      cover: "", song: owned.id
     )
     // no network in tests: this only returns a song because nothing has to be fetched
     let song = await search.song(for: result)
     XCTAssertEqual(song, owned)
+  }
+
+  func testAFetchedAlbumIsCreatedOnceAndFoundAgain() {
+    let result = OnlineSearchResult(
+      kind: "album", id: "MPREb_m7saomf2NFN", title: "AM", artist: "Arctic Monkeys", album: "",
+      year: "2013", duration: 0, cover: "", song: nil
+    )
+    let first = search.libraryAlbum(id: "server-album-1", result: result)
+    XCTAssertEqual(first.id, "server-album-1")
+    XCTAssertEqual(first.name, "AM")
+    XCTAssertEqual(first.account, account)
+    XCTAssertEqual(search.libraryAlbum(id: "server-album-1", result: result), first)
   }
 }

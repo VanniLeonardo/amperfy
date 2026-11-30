@@ -21,25 +21,29 @@ import Foundation
 
 // MARK: - OnlineSearchResult
 
-/// One song found by the receiver's search (`<server url>/add/search`)
+/// One song or album found by the receiver's search (`<server url>/add/search`)
 public struct OnlineSearchResult: Codable, Identifiable, Equatable, Sendable {
-  public let id: String // YouTube video id
+  public let kind: String // "song" or "album"
+  public let id: String // YouTube video id, or YouTube Music album id
   public let title: String
   public let artist: String
   public let album: String
+  public let year: String
   public let duration: Int
   public let cover: String
   /// id on the music server when its library already has the song
   public let song: String?
+
+  public var isAlbum: Bool { kind == "album" }
 }
 
 // MARK: - OnlineSearch
 
-/// Online search (the scope appears with Listening Reports, the setting that says the server has
+/// Online search (part of Search with Listening Reports on, the setting that says the server has
 /// the receiver): the receiver next to the music server (`<server url>/add`) searches YouTube
-/// Music and, when a result is played, fetches that song into the server's library. From then on
-/// it is an ordinary library song; the server deletes it again unless it is starred or added to
-/// a playlist.
+/// Music and, when a result is opened, fetches that song or album into the server's library.
+/// From then on it is ordinary library music; the server deletes it again unless it is starred
+/// or added to a playlist.
 @MainActor
 public class OnlineSearch {
   private struct SearchAnswer: Codable {
@@ -47,7 +51,8 @@ public class OnlineSearch {
   }
 
   private struct FetchAnswer: Codable {
-    let song: String
+    let song: String?
+    let album: String?
   }
 
   private let account: Account
@@ -85,16 +90,17 @@ public class OnlineSearch {
     return Self.decodeResults(data)
   }
 
-  /// Has the server download the song; returns its id there, nil if that failed
-  private func fetch(videoId: String) async -> String? {
+  /// Has the server download a song (`["id": video id]`) or an album (`["album": album id]`);
+  /// the answer carries its id there, nil if that failed. An album takes its time.
+  private func fetch(_ wanted: [String: String]) async -> FetchAnswer? {
     guard let url = storage.receiverUrl(of: account, endpoint: "fetch"),
-          let json = try? JSONEncoder().encode(["id": videoId]) else { return nil }
-    var request = URLRequest(url: url, timeoutInterval: 120)
+          let json = try? JSONEncoder().encode(wanted) else { return nil }
+    var request = URLRequest(url: url, timeoutInterval: 300)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = json
     guard let data = await answer(to: request) else { return nil }
-    return (try? JSONDecoder().decode(FetchAnswer.self, from: data))?.song
+    return try? JSONDecoder().decode(FetchAnswer.self, from: data)
   }
 
   /// The library song with this server id. A new one carries what the search knows until the
@@ -117,7 +123,7 @@ public class OnlineSearch {
   public func song(for result: OnlineSearchResult) async -> Song? {
     var songId = result.song
     if songId == nil {
-      songId = await fetch(videoId: result.id)
+      songId = await fetch(["id": result.id])?.song
     }
     guard let songId else { return nil }
     let (song, isNew) = librarySong(id: songId, result: result)
@@ -126,5 +132,26 @@ public class OnlineSearch {
       try? await librarySyncer.sync(song: song)
     }
     return song
+  }
+
+  /// The library album with this server id; a new one only has its name until the album screen
+  /// loads its songs
+  func libraryAlbum(id: String, result: OnlineSearchResult) -> Album {
+    let library = storage.main.library
+    if let album = library.getAlbum(for: account, id: id, isDetailFaultResolution: false) {
+      return album
+    }
+    let album = library.createAlbum(account: account)
+    album.id = id
+    album.name = result.title
+    storage.main.saveContext()
+    return album
+  }
+
+  /// The library album for an album result, after the server has fetched all its songs (this
+  /// can take a while). nil: the server could not fetch it.
+  public func album(for result: OnlineSearchResult) async -> Album? {
+    guard let albumId = await fetch(["album": result.id])?.album else { return nil }
+    return libraryAlbum(id: albumId, result: result)
   }
 }
