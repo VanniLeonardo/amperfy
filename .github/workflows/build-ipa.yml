@@ -9,7 +9,7 @@ on:
         default: leomusique
       tests:
         description: Test classes of AmperfyKitTests to run (space separated)
-        default: ListenReporterTest PlayQueueHandlerTest MusicPlayerTest
+        default: ListenReporterTest PlayQueueHandlerTest MusicPlayerTest OnlineSearchTest
 jobs:
   test:
     runs-on: macos-26
