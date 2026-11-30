@@ -55,6 +55,24 @@ enum SmartShuffle {
   }
 }
 
+// MARK: - Receiver
+
+extension PersistentStorage {
+  /// The login of an account. `Account.serverUrl` and `Account.userName` are never filled in:
+  /// the credentials in the settings are what the app really connects with.
+  func loginCredentials(of account: Account) -> LoginCredentials? {
+    settings.accounts.getSetting(account.info).read.loginCredentials
+  }
+
+  /// `<server url>/add/<endpoint>` on the receiver next to the music server
+  func receiverUrl(of account: Account, endpoint: String) -> URL? {
+    guard let credentials = loginCredentials(of: account) else { return nil }
+    let server = credentials.activeBackendServerUrl.isEmpty ? credentials.serverUrl : credentials
+      .activeBackendServerUrl
+    return URL(string: server)?.appendingPathComponent("add/\(endpoint)")
+  }
+}
+
 // MARK: - ListenReporter
 
 /// Follows what is played and for how long.
@@ -163,7 +181,7 @@ class ListenReporter {
 
   /// POSTs JSON to `<server url>/add/<endpoint>`; nil unless the receiver answered 200
   private func post(_ endpoint: String, body: some Encodable) async -> Data? {
-    guard let url = URL(string: account.serverUrl)?.appendingPathComponent("add/\(endpoint)"),
+    guard let url = storage.receiverUrl(of: account, endpoint: endpoint),
           let json = try? JSONEncoder().encode(body) else { return nil }
     var request = URLRequest(url: url, timeoutInterval: 20)
     request.httpMethod = "POST"
@@ -183,8 +201,8 @@ class ListenReporter {
     isUploading = true
     Task { @MainActor in
       defer { self.isUploading = false }
-      guard await self.post("listens", body: Upload(user: self.account.userName, listens: queue))
-        != nil
+      guard let user = self.storage.loginCredentials(of: self.account)?.username,
+            await self.post("listens", body: Upload(user: user, listens: queue)) != nil
       else {
         os_log("Upload failed, %d listens queued", log: self.log, type: .info, queue.count)
         return
@@ -197,7 +215,8 @@ class ListenReporter {
   /// "Not for me": the receiver notes the dislike and deletes the song if it is a Discover
   /// pick. Returns whether it was deleted, nil if the receiver could not be reached.
   func reject(song: Song) async -> Bool? {
-    guard let data = await post("reject", body: Reject(user: account.userName, id: song.id))
+    guard let user = storage.loginCredentials(of: account)?.username,
+          let data = await post("reject", body: Reject(user: user, id: song.id))
     else { return nil }
     return (try? JSONDecoder().decode(RejectAnswer.self, from: data))?.removed
   }

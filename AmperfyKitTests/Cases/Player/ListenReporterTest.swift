@@ -100,6 +100,26 @@ class ListenReporterTest: XCTestCase {
     XCTAssertEqual(SmartShuffle.skipCounts, [songA.id: 1])
   }
 
+  /// `Account.serverUrl` and `Account.userName` are empty in the app: the receiver's address
+  /// and the user name must come from the login
+  func testTheReceiverAddressComesFromTheLogin() {
+    XCTAssertNil(storage.receiverUrl(of: account, endpoint: "listens")) // no login stored
+    let accountsBefore = storage.settings.accounts
+    defer { storage.settings.accounts = accountsBefore }
+    storage.settings.accounts.updateSetting(account.info) {
+      $0.loginCredentials = LoginCredentials(
+        serverUrl: "https://music.example.org",
+        username: "leo",
+        password: "x"
+      )
+    }
+    XCTAssertEqual(
+      storage.receiverUrl(of: account, endpoint: "listens")?.absoluteString,
+      "https://music.example.org/add/listens"
+    )
+    XCTAssertEqual(storage.loginCredentials(of: account)?.username, "leo")
+  }
+
   func testReplayIsAnnouncedTwiceButCountedOnce() {
     start(songA)
     clock += 30

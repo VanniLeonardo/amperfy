@@ -72,7 +72,7 @@ public class OnlineSearch {
 
   /// nil: the receiver could not be reached or its search failed
   public func search(_ text: String) async -> [OnlineSearchResult]? {
-    guard let base = URL(string: account.serverUrl)?.appendingPathComponent("add/search"),
+    guard let base = storage.receiverUrl(of: account, endpoint: "search"),
           var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
     else { return nil }
     components.queryItems = [URLQueryItem(name: "q", value: text)]
@@ -87,7 +87,7 @@ public class OnlineSearch {
 
   /// Has the server download the song; returns its id there, nil if that failed
   private func fetch(videoId: String) async -> String? {
-    guard let url = URL(string: account.serverUrl)?.appendingPathComponent("add/fetch"),
+    guard let url = storage.receiverUrl(of: account, endpoint: "fetch"),
           let json = try? JSONEncoder().encode(["id": videoId]) else { return nil }
     var request = URLRequest(url: url, timeoutInterval: 120)
     request.httpMethod = "POST"
