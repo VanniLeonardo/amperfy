@@ -167,7 +167,7 @@ struct PlayerSettingsView: View {
           content: {
             SettingsCheckBoxRow(title: "Listening Reports", isOn: $settings.isListenReportEnabled)
           },
-          footer: "Reports how long each song was really played to a receiver at <server url>/add/listens, and shows a Not for Me button in the player. Leave off unless your server has that receiver."
+          footer: "Reports how long each song was really played to a receiver at <server url>/add/listens, shows a Not for Me button in the player and an Online scope in Search, which finds any song and has the server fetch it. Leave off unless your server has that receiver."
         )
 
         // Streaming Format Settings

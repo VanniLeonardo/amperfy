@@ -234,9 +234,11 @@ class SearchVC: BasicTableViewController {
     super.viewIsAppearing(animated)
     extendSafeAreaToAccountForMiniPlayer()
     appDelegate.userStatistics.visited(.search)
+    // "Online" needs the receiver next to the server, which Listening Reports stands for
     configureSearchController(
       placeholder: "Search in \"Library\"",
-      scopeButtonTitles: ["All", "Cached"]
+      scopeButtonTitles: ["All", "Cached"] +
+        (appDelegate.storage.settings.user.isListenReportEnabled ? ["Online"] : [])
     )
     // the scope bar exists only from here: on its first appearance the base could not select Cached
     if appDelegate.storage.settings.user.isOfflineMode,
@@ -532,6 +534,15 @@ class SearchVC: BasicTableViewController {
 
   override func updateSearchResults(for searchController: UISearchController) {
     guard let searchText = searchController.searchBar.text, let accountObjectId else { return }
+    if searchController.searchBar.selectedScopeButtonIndex == 2 {
+      // "Online" has its own screen: the rows here are library objects. The bar goes back to "All".
+      searchController.searchBar.selectedScopeButtonIndex = 0
+      navigationController?.pushViewController(
+        OnlineSearchVC(account: account, text: searchText),
+        animated: true
+      )
+      return
+    }
     searchTaskRunner.cancelAll()
     if !searchText.isEmpty, !searchController.searchBar.isCachedScopeSelected {
       searchTaskRunner.runRemoteSearch(searchText: searchText) { do {

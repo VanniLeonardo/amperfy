@@ -77,6 +77,10 @@ public class MetaManager {
     LibrarySyncerProxy(backendApi: backendApi, account: account, storage: storage)
   }()
 
+  public lazy var onlineSearch: OnlineSearch = {
+    OnlineSearch(account: account, storage: storage, librarySyncer: librarySyncer)
+  }()
+
   public lazy var duplicateEntitiesResolver: DuplicateEntitiesResolver = {
     DuplicateEntitiesResolver(account: account, storage: storage)
   }()
