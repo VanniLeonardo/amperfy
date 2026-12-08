@@ -118,6 +118,11 @@ class ListenReporterTest: XCTestCase {
       "https://music.example.org/add/listens"
     )
     XCTAssertEqual(storage.loginCredentials(of: account)?.username, "leo")
+    // the page for adding music: its own links are relative, so the address must end in "/"
+    XCTAssertEqual(
+      storage.receiverUrl(of: account, endpoint: "")?.absoluteString,
+      "https://music.example.org/add/"
+    )
   }
 
   func testReplayIsAnnouncedTwiceButCountedOnce() {

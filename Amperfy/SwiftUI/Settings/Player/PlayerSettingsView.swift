@@ -20,13 +20,38 @@
 //
 
 import AmperfyKit
+import SafariServices
 import SwiftUI
+
+// MARK: - ImportMusicPage
+
+/// The receiver's page for adding music (a link, or a whole Tidal library), shown inside the app
+private struct ImportMusicPage: UIViewControllerRepresentable {
+  let url: URL
+
+  func makeUIViewController(context: Context) -> SFSafariViewController {
+    SFSafariViewController(url: url)
+  }
+
+  func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
+}
 
 // MARK: - PlayerSettingsView
 
 struct PlayerSettingsView: View {
   @EnvironmentObject
   private var settings: Settings
+  @State
+  private var isImportMusicVisible = false
+
+  /// `<server url>/add/`; nil without a login (the in-app browser only takes web addresses)
+  private var importMusicUrl: URL? {
+    guard let info = settings.activeAccountInfo else { return nil }
+    let account = appDelegate.storage.main.library.getAccount(info: info)
+    guard let url = appDelegate.storage.receiverUrl(of: account, endpoint: ""),
+          ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+    return url
+  }
 
   private func updateBitrate(
     wifi: StreamingMaxBitratePreference? = nil,
@@ -166,8 +191,13 @@ struct PlayerSettingsView: View {
         SettingsSection(
           content: {
             SettingsCheckBoxRow(title: "Listening Reports", isOn: $settings.isListenReportEnabled)
+            if settings.isListenReportEnabled, importMusicUrl != nil {
+              SettingsButtonRow(title: "Import Music") {
+                isImportMusicVisible = true
+              }
+            }
           },
-          footer: "Reports how long each song was really played to a receiver at <server url>/add/listens, shows a Not for Me button in the player and adds an Online section to Search: any song or album, fetched by the server when you open it. Leave off unless your server has that receiver."
+          footer: "Reports how long each song was really played to a receiver at <server url>/add/listens, shows a Not for Me button in the player and adds an Online section to Search: any song or album, fetched by the server when you open it. Import Music opens the server's page for bringing in your library from Tidal or a Spotify link. Leave off unless your server has that receiver."
         )
 
         // Streaming Format Settings
@@ -257,6 +287,11 @@ struct PlayerSettingsView: View {
     }
     .navigationTitle("Player & Stream")
     .navigationBarTitleDisplayMode(.inline)
+    .sheet(isPresented: $isImportMusicVisible) {
+      if let importMusicUrl {
+        ImportMusicPage(url: importMusicUrl).ignoresSafeArea()
+      }
+    }
     .onAppear {
       appDelegate.userStatistics.visited(.settingsPlayer)
     }

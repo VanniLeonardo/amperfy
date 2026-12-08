@@ -60,12 +60,13 @@ enum SmartShuffle {
 extension PersistentStorage {
   /// The login of an account. `Account.serverUrl` and `Account.userName` are never filled in:
   /// the credentials in the settings are what the app really connects with.
-  func loginCredentials(of account: Account) -> LoginCredentials? {
+  public func loginCredentials(of account: Account) -> LoginCredentials? {
     settings.accounts.getSetting(account.info).read.loginCredentials
   }
 
-  /// `<server url>/add/<endpoint>` on the receiver next to the music server
-  func receiverUrl(of account: Account, endpoint: String) -> URL? {
+  /// `<server url>/add/<endpoint>` on the receiver next to the music server; its page for adding
+  /// music with an empty endpoint
+  public func receiverUrl(of account: Account, endpoint: String) -> URL? {
     guard let credentials = loginCredentials(of: account) else { return nil }
     let server = credentials.activeBackendServerUrl.isEmpty ? credentials.serverUrl : credentials
       .activeBackendServerUrl
