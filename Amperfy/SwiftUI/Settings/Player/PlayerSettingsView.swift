@@ -20,38 +20,13 @@
 //
 
 import AmperfyKit
-import SafariServices
 import SwiftUI
-
-// MARK: - ImportMusicPage
-
-/// The receiver's page for adding music (a link, or a whole Tidal library), shown inside the app
-private struct ImportMusicPage: UIViewControllerRepresentable {
-  let url: URL
-
-  func makeUIViewController(context: Context) -> SFSafariViewController {
-    SFSafariViewController(url: url)
-  }
-
-  func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
-}
 
 // MARK: - PlayerSettingsView
 
 struct PlayerSettingsView: View {
   @EnvironmentObject
   private var settings: Settings
-  @State
-  private var isImportMusicVisible = false
-
-  /// `<server url>/add/`; nil without a login (the in-app browser only takes web addresses)
-  private var importMusicUrl: URL? {
-    guard let info = settings.activeAccountInfo else { return nil }
-    let account = appDelegate.storage.main.library.getAccount(info: info)
-    guard let url = appDelegate.storage.receiverUrl(of: account, endpoint: ""),
-          ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-    return url
-  }
 
   private func updateBitrate(
     wifi: StreamingMaxBitratePreference? = nil,
@@ -99,199 +74,142 @@ struct PlayerSettingsView: View {
     return library.getPlaylists(for: library.getAccount(info: info)).map { $0.name }.sorted()
   }
 
+  private func formatMenu(
+    _ current: StreamingFormatPreference,
+    set: @escaping @MainActor (StreamingFormatPreference) -> ()
+  ) -> some View {
+    Menu(current.description) {
+      ForEach(StreamingFormatPreference.allCases, id: \.self) { format in
+        Button(format.description) { set(format) }
+      }
+    }
+  }
+
+  private func bitrateMenu(
+    _ current: StreamingMaxBitratePreference,
+    set: @escaping @MainActor (StreamingMaxBitratePreference) -> ()
+  ) -> some View {
+    Menu(current.description) {
+      ForEach(StreamingMaxBitratePreference.allCases, id: \.self) { bitrate in
+        Button(bitrate.description) { set(bitrate) }
+      }
+    }
+  }
+
+  private var isAmpache: Bool {
+    appDelegate.storage.settings.accounts.getSetting(settings.activeAccountInfo).read
+      .loginCredentials?.backendApi.asServerApiType == .ampache
+  }
+
   var body: some View {
     ZStack {
       SettingsList {
-        // ReplayGain Settings
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(
-              title: "Enable ReplayGain",
-              isOn: Binding(
-                get: { settings.isReplayGainEnabled },
-                set: { isEnabled in
-                  settings.isReplayGainEnabled = isEnabled
-                }
-              )
-            )
-          },
-          footer: "Automatically normalize track volume based on replay gain information for consistent loudness."
-        )
-
-        // General Settings
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(
-              title: "Auto-cache played tracks and download upcoming ones",
-              isOn: $settings.isPlayerAutoCachePlayedItems
-            )
-          },
-          footer: "Played tracks (songs and podcast episodes) are cached automatically. The next \(PlayerDownloadPreparationHandler.preDownloadCount) tracks are downloaded in advance."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(
-              title: "Song Playback Resume",
-              isOn: $settings.isPlayerSongPlaybackResumeEnabled
-            )
-          },
-          footer: "Keeps track of song progress so playback continues from the previously saved position."
-        )
+        SettingsSection(content: {
+          SettingsCheckBoxRow(
+            title: "Soft Queue",
+            subtitle: "Tapping a song plays it and shuffles the rest of its list behind it. Songs you add to the queue play first.",
+            isOn: $settings.isSoftQueueEnabled
+          )
+          SettingsCheckBoxRow(
+            title: "Smart Shuffle",
+            subtitle: "Shuffle moves songs played in the last two days, and songs you keep skipping, towards the back.",
+            isOn: $settings.isSmartShuffleEnabled
+          )
+          SettingsCheckBoxRow(
+            title: "Autoplay",
+            subtitle: "When the queue ends, keep playing similar songs.",
+            isOn: $settings.isAutoplayEnabled
+          )
+          SettingsCheckBoxRow(
+            title: "Resume Songs",
+            subtitle: "A song continues from where you left it.",
+            isOn: $settings.isPlayerSongPlaybackResumeEnabled
+          )
+          SettingsCheckBoxRow(
+            title: "Manual Playback",
+            subtitle: "Nothing starts playing until you press Play.",
+            isOn: $settings.isPlaybackStartOnlyOnPlay
+          )
+        }, header: "Queue")
 
         SettingsSection(content: {
-          SettingsCheckBoxRow(title: "Manual Playback", isOn: $settings.isPlaybackStartOnlyOnPlay)
-        }, footer: "Enable to start playback only when the Play button is pressed.")
+          SettingsCheckBoxRow(
+            title: "Normalize Volume",
+            subtitle: "Every song plays at the same loudness, using its ReplayGain tag.",
+            isOn: $settings.isReplayGainEnabled
+          )
+          SettingsCheckBoxRow(
+            title: "Crossfade",
+            subtitle: "The last 3 seconds of a song fade into the next one.",
+            isOn: $settings.isCrossfadeEnabled
+          )
+        }, header: "Sound")
 
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(
-              title: "Autoplay After End",
-              isOn: $settings.isAutoplayEnabled
-            )
-          },
-          footer: "When the queue ends, automatically continue playback using Instant Mix to find similar songs."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(title: "Soft Queue", isOn: $settings.isSoftQueueEnabled)
-          },
-          footer: "Tapping a song plays it and shuffles the rest of its list behind it. Songs appended to the queue play before that shuffled rest."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(title: "Crossfade", isOn: $settings.isCrossfadeEnabled)
-          },
-          footer: "Over the last 3 seconds of a song its volume falls while the next song starts quietly and rises. Pausing, seeking or skipping cuts the overlap."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(title: "Smart Shuffle", isOn: $settings.isSmartShuffleEnabled)
-          },
-          footer: "Shuffle moves songs played in the last two days, and songs you keep skipping, towards the back."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsRow(title: "Quick Add Playlist") {
-              Menu(settings.quickAddPlaylistName.isEmpty ? "Off" : settings.quickAddPlaylistName) {
-                Button("Off") { settings.quickAddPlaylistName = "" }
-                ForEach(playlistNames, id: \.self) { name in
-                  Button(name) { settings.quickAddPlaylistName = name }
-                }
-              }
-            }
-          },
-          footer: "Shows a button in the player that adds the current song to this playlist with one tap."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsCheckBoxRow(title: "Listening Reports", isOn: $settings.isListenReportEnabled)
-            if settings.isListenReportEnabled, importMusicUrl != nil {
-              SettingsButtonRow(title: "Import Music") {
-                isImportMusicVisible = true
-              }
-            }
-          },
-          footer: "Reports how long each song was really played to a receiver at <server url>/add/listens, shows a Not for Me button in the player and adds an Online section to Search: any song or album, fetched by the server when you open it. Import Music opens the server's page for bringing in your library from Tidal or a Spotify link. Leave off unless your server has that receiver."
-        )
-
-        // Streaming Format Settings
-        SettingsSection(
-          content: {
-            SettingsRow(title: "Cellular Streaming\nFormat (Transcoding)") {
-              Menu(settings.streamingFormatCellularPreference.description) {
-                ForEach(StreamingFormatPreference.allCases, id: \.self) { format in
-                  Button(format.description) {
-                    updateFormatCell(format)
-                  }
-                }
-              }
-            }
-          },
-          footer: "Select a transcoding format for streaming while using Cellular. Transcoding is recommended for better compatibility."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsRow(title: "Cellular Streaming\nBitrate Limit") {
-              Menu(settings.streamingMaxBitrateCellularPreference.description) {
-                ForEach(StreamingMaxBitratePreference.allCases, id: \.self) { bitrate in
-                  Button(bitrate.description) {
-                    updateBitrate(cellular: bitrate)
-                  }
-                }
-              }
-            }
-          },
-          footer: "Set the maximum streaming bitrate for Cellular."
-        )
-
-        SettingsSection(
-          content: {
-            SettingsRow(title: "WiFi Streaming\nFormat (Transcoding)") {
-              Menu(settings.streamingFormatWifiPreference.description) {
-                ForEach(StreamingFormatPreference.allCases, id: \.self) { format in
-                  Button(format.description) {
-                    updateFormatWifi(format)
-                  }
-                }
-              }
-            }
-          },
-          footer: "Select a transcoding format for streaming while on WiFi. Transcoding is recommended for better compatibility."
-        )
-        // Streaming Bitrate Settings
-        SettingsSection(
-          content: {
-            SettingsRow(title: "WiFi Streaming\nBitrate Limit") {
-              Menu(settings.streamingMaxBitrateWifiPreference.description) {
-                ForEach(StreamingMaxBitratePreference.allCases, id: \.self) { bitrate in
-                  Button(bitrate.description) {
-                    updateBitrate(wifi: bitrate)
-                  }
-                }
-              }
-            }
-          },
-          footer: "Set the maximum streaming bitrate for WiFi."
-        )
-
-        // Cache Format Settings
         SettingsSection(content: {
-          SettingsRow(title: "Cache\nFormat (Transcoding)") {
-            Menu(settings.cacheTranscodingFormatPreference.description) {
-              ForEach(CacheTranscodingFormatPreference.allCases, id: \.self) { format in
-                Button(format.description) {
-                  updateCacheFormat(format)
-                }
+          SettingsRow(
+            title: "Quick Add Playlist",
+            subtitle: "A button in the player adds the current song to this playlist with one tap."
+          ) {
+            Menu(settings.quickAddPlaylistName.isEmpty ? "Off" : settings.quickAddPlaylistName) {
+              Button("Off") { settings.quickAddPlaylistName = "" }
+              ForEach(playlistNames, id: \.self) { name in
+                Button(name) { settings.quickAddPlaylistName = name }
               }
             }
           }
-        }, footer: """
-        Select a transcoding format for cached songs. Changes will not apply to already downloaded songs; clear cache and redownload if needed.
-        \(
-          appDelegate.storage.settings.accounts.getSetting(settings.activeAccountInfo).read
-            .loginCredentials?.backendApi
-            .asServerApiType == .ampache ? "" :
-            """
-            For 'raw', Amperfy uses the Subsonic API's 'download' action, which skips transcoding. Other formats use the 'stream' action, which requires proper server configuration for transcoding.
-            """
+          SettingsCheckBoxRow(
+            title: "Listening Reports",
+            subtitle: "Adds Not for Me in the player, Online results in Search and Import Music in Settings. Only for servers with the add-music receiver.",
+            isOn: $settings.isListenReportEnabled
+          )
+        }, header: "Extras")
+
+        SettingsSection(
+          content: {
+            SettingsRow(title: "WiFi Format") {
+              formatMenu(settings.streamingFormatWifiPreference, set: updateFormatWifi)
+            }
+            SettingsRow(title: "WiFi Bitrate Limit") {
+              bitrateMenu(settings.streamingMaxBitrateWifiPreference) { updateBitrate(wifi: $0) }
+            }
+            SettingsRow(title: "Cellular Format") {
+              formatMenu(settings.streamingFormatCellularPreference, set: updateFormatCell)
+            }
+            SettingsRow(title: "Cellular Bitrate Limit") {
+              bitrateMenu(settings.streamingMaxBitrateCellularPreference) {
+                updateBitrate(cellular: $0)
+              }
+            }
+          },
+          footer: "The format the server converts songs to while streaming. Converting is recommended for better compatibility.",
+          header: "Streaming Quality"
         )
-        """)
+
+        SettingsSection(
+          content: {
+            SettingsCheckBoxRow(
+              title: "Keep Played Songs",
+              subtitle: "Played tracks are saved on the device and the next \(PlayerDownloadPreparationHandler.preDownloadCount) are downloaded ahead.",
+              isOn: $settings.isPlayerAutoCachePlayedItems
+            )
+            SettingsRow(title: "Download Format") {
+              Menu(settings.cacheTranscodingFormatPreference.description) {
+                ForEach(CacheTranscodingFormatPreference.allCases, id: \.self) { format in
+                  Button(format.description) {
+                    updateCacheFormat(format)
+                  }
+                }
+              }
+            }
+          },
+          footer: "A new download format does not change songs already on the device; delete and download them again if needed."
+            + (isAmpache ? "" : " With 'raw' the original file is downloaded without converting."),
+          header: "Downloads"
+        )
       }
     }
-    .navigationTitle("Player & Stream")
+    .navigationTitle("Playback")
     .navigationBarTitleDisplayMode(.inline)
-    .sheet(isPresented: $isImportMusicVisible) {
-      if let importMusicUrl {
-        ImportMusicPage(url: importMusicUrl).ignoresSafeArea()
-      }
-    }
     .onAppear {
       appDelegate.userStatistics.visited(.settingsPlayer)
     }

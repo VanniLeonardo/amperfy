@@ -136,7 +136,7 @@ struct SwipeSettingsView: View {
           )
         }
     }
-    .navigationTitle("Swipe")
+    .navigationTitle("Swipe Actions")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
       reload()

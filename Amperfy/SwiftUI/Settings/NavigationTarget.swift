@@ -61,15 +61,15 @@ enum NavigationTarget: String, CaseIterable, @MainActor Identifiable {
   var displayName: String {
     switch self {
     case .general: "General"
-    case .displayAndInteraction: "Display & Interaction"
+    case .displayAndInteraction: "Display"
     case .account: "Account"
-    case .library: "Library"
-    case .swipe: "Swipe"
+    case .library: "Library & Downloads"
+    case .swipe: "Swipe Actions"
     case .artwork: "Artwork"
     case .support: "Support"
     case .license: "License"
     case .equalizer: "Equalizer"
-    case .player: "Player & Stream"
+    case .player: "Playback"
     case .xcallback: "X-Callback-URL Documentation"
     #if DEBUG
       case .developer: "Developer"

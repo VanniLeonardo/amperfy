@@ -20,13 +20,43 @@
 //
 
 import AmperfyKit
+import SafariServices
 import SwiftUI
+
+// MARK: - ImportMusicPage
+
+/// The receiver's page for adding music (a link, or a whole Tidal library), shown inside the app
+private struct ImportMusicPage: UIViewControllerRepresentable {
+  let url: URL
+
+  func makeUIViewController(context: Context) -> SFSafariViewController {
+    SFSafariViewController(url: url)
+  }
+
+  func updateUIViewController(_ page: SFSafariViewController, context: Context) {}
+}
 
 // MARK: - SettingsView
 
 struct SettingsView: View {
   @EnvironmentObject
   private var settings: Settings
+  @State
+  private var isImportMusicVisible = false
+
+  private var credentials: LoginCredentials? {
+    appDelegate.storage.settings.accounts.getSetting(settings.activeAccountInfo).read
+      .loginCredentials
+  }
+
+  /// `<server url>/add/`; nil without a login (the in-app browser only takes web addresses)
+  private var importMusicUrl: URL? {
+    guard let info = settings.activeAccountInfo else { return nil }
+    let account = appDelegate.storage.main.library.getAccount(info: info)
+    guard let url = appDelegate.storage.receiverUrl(of: account, endpoint: ""),
+          ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+    return url
+  }
 
   func screenLockPreventionOffPressed() {
     settings.screenLockPreventionPreference = .never
@@ -48,61 +78,78 @@ struct SettingsView: View {
 
   func navigationLink(_ item: NavigationTarget) -> some View {
     NavigationLink(value: item) {
-      Text(item.displayName)
+      Label(item.displayName, systemImage: item.systemImage)
     }
   }
 
   var body: some View {
     let list =
       SettingsList {
-        SettingsSection {
-          SettingsRow(title: "Version") {
-            SecondaryText(AppDelegate.version)
+        #if !targetEnvironment(macCatalyst) // ok
+          SettingsSection {
+            NavigationLink(value: NavigationTarget.account) {
+              HStack(spacing: 12) {
+                Image(systemName: "person.crop.circle.fill")
+                  .font(.system(size: 40))
+                  .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(credentials?.username ?? "Account")
+                    .font(.headline)
+                  Text(credentials?.displayServerUrl ?? "Not logged in")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+              }
+            }
+            if settings.isListenReportEnabled, importMusicUrl != nil {
+              Button {
+                isImportMusicVisible = true
+              } label: {
+                Label("Import Music", systemImage: "square.and.arrow.down")
+              }
+            }
           }
-          SettingsRow(title: "Build Number") {
-            SecondaryText(AppDelegate.buildNumber)
+
+          SettingsSection {
+            navigationLink(.player)
+            navigationLink(.equalizer)
+            navigationLink(.displayAndInteraction)
+            navigationLink(.swipe)
           }
-        }
+
+          SettingsSection {
+            navigationLink(.library)
+            navigationLink(.artwork)
+          }
+        #endif
 
         SettingsSection(
           content: {
             SettingsCheckBoxRow(title: "Offline Mode", isOn: $settings.isOfflineMode)
+            SettingsRow(title: "Prevent Screen Lock") {
+              Menu(settings.screenLockPreventionPreference.description) {
+                Button(
+                  ScreenLockPreventionPreference.never.description,
+                  action: screenLockPreventionOffPressed
+                )
+                Button(
+                  ScreenLockPreventionPreference.always.description,
+                  action: screenLockPreventionOnPressed
+                )
+                Button(
+                  ScreenLockPreventionPreference.onlyIfCharging.description,
+                  action: screenLockPreventionChargingPressed
+                )
+              }
+            }
           },
           footer:
-          "Songs, podcasts, and artworks won’t download offline. Searches are limited to the device, and playlists won’t sync with the server."
+          "In Offline Mode nothing is downloaded, searches are limited to the device, and playlists won’t sync with the server."
         )
 
         SettingsSection {
-          SettingsRow(title: "Prevent Screen Lock") {
-            Menu(settings.screenLockPreventionPreference.description) {
-              Button(
-                ScreenLockPreventionPreference.never.description,
-                action: screenLockPreventionOffPressed
-              )
-              Button(
-                ScreenLockPreventionPreference.always.description,
-                action: screenLockPreventionOnPressed
-              )
-              Button(
-                ScreenLockPreventionPreference.onlyIfCharging.description,
-                action: screenLockPreventionChargingPressed
-              )
-            }
-          }
-        }
-
-        #if !targetEnvironment(macCatalyst) // ok
-          SettingsSection {
-            navigationLink(.account)
-            navigationLink(.displayAndInteraction)
-            navigationLink(.library)
-            navigationLink(.player)
-            navigationLink(.equalizer)
-            navigationLink(.swipe)
-            navigationLink(.artwork)
-          }
-
-          SettingsSection {
+          #if !targetEnvironment(macCatalyst) // ok
             navigationLink(.support)
             navigationLink(.license)
             navigationLink(.xcallback)
@@ -110,8 +157,11 @@ struct SettingsView: View {
             #if DEBUG
               navigationLink(.developer)
             #endif
+          #endif
+          SettingsRow(title: "Version") {
+            SecondaryText("\(AppDelegate.version) (\(AppDelegate.buildNumber))")
           }
-        #endif
+        }
       }
 
     #if targetEnvironment(macCatalyst) // ok
@@ -130,6 +180,11 @@ struct SettingsView: View {
           .navigationDestination(for: NavigationTarget.self) { item in
             AnyView(item.view())
           }
+      }
+      .sheet(isPresented: $isImportMusicVisible) {
+        if let importMusicUrl {
+          ImportMusicPage(url: importMusicUrl).ignoresSafeArea()
+        }
       }
     #endif
   }

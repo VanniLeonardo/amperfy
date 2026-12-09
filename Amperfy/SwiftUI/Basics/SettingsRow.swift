@@ -31,17 +31,20 @@ struct SettingsRow<Content: View>: View {
   }
 
   let title: String?
+  let subtitle: String?
   let detail: () -> Content
   let orientation: Orientation
   let splitPercentage: CGFloat
 
   init(
     title: String? = nil,
+    subtitle: String? = nil,
     orientation: Orientation = .horizontal,
     splitPercentage: CGFloat = 0.4,
     @ViewBuilder detail: @escaping () -> Content
   ) {
     self.title = title
+    self.subtitle = subtitle
     self.detail = detail
     self.orientation = orientation
     self.splitPercentage = min(max(splitPercentage, 0.0), 1.0)
@@ -51,7 +54,16 @@ struct SettingsRow<Content: View>: View {
     if orientation == .horizontal {
       HStack {
         if let title {
-          Text(title)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let subtitle {
+              Text(subtitle)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+          }
+          // the explanation wraps instead of being squeezed by the control next to it
+          .layoutPriority(subtitle == nil ? 0 : 1)
         }
         Spacer()
         detail()
@@ -72,17 +84,24 @@ struct SettingsRow<Content: View>: View {
 
 struct SettingsCheckBoxRow: View {
   let title: String
+  let subtitle: String?
   let isOn: Binding<Bool>
   let splitPercentage: CGFloat
 
-  init(title: String, splitPercentage: CGFloat = 0.4, isOn: Binding<Bool>) {
+  init(
+    title: String,
+    subtitle: String? = nil,
+    splitPercentage: CGFloat = 0.4,
+    isOn: Binding<Bool>
+  ) {
     self.title = title
+    self.subtitle = subtitle
     self.isOn = isOn
     self.splitPercentage = splitPercentage
   }
 
   var body: some View {
-    SettingsRow(title: title, splitPercentage: splitPercentage) {
+    SettingsRow(title: title, subtitle: subtitle, splitPercentage: splitPercentage) {
       Toggle(isOn: isOn) {}
         .toggleStyle(.switch)
     }
