@@ -162,6 +162,11 @@ class LibraryElementDetailTableHeaderView: UIView {
     )
     playShuffledButton.layer.cornerRadius = 10.0
     playShuffledButton.isHidden = configuration.isShuffleHidden
+    #if !targetEnvironment(macCatalyst)
+      if configuration.customPlayName == nil {
+        applyRoundStyle()
+      }
+    #endif
     activate()
     registerForTraitChanges(
       [UITraitUserInterfaceStyle.self, UITraitHorizontalSizeClass.self],
@@ -169,6 +174,40 @@ class LibraryElementDetailTableHeaderView: UIView {
         self.refresh()
       }
     )
+  }
+
+  /// Two round icon buttons in the middle: Play filled in the theme colour, Shuffle beside it
+  private func applyRoundStyle() {
+    var play = UIButton.Configuration.filled()
+    play.image = UIImage(systemName: "play.fill")
+    var shuffle = UIButton.Configuration.gray()
+    shuffle.image = UIImage(systemName: "shuffle")
+    for (button, configuration) in [(playAllButton, play), (playShuffledButton, shuffle)] {
+      guard let button else { continue }
+      var configuration = configuration
+      configuration.cornerStyle = .capsule
+      configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+        pointSize: 16,
+        weight: .semibold
+      )
+      button.accessibilityLabel = button.title(for: .normal) ?? button.accessibilityLabel
+      button.setTitle(nil, for: .normal)
+      button.backgroundColor = .clear
+      button.configuration = configuration
+    }
+    // only once: a second pass would add the spacers again
+    guard let row = playAllButton.superview as? UIStackView, row.arrangedSubviews.count == 2
+    else { return }
+    playAllButton.widthAnchor.constraint(equalTo: playAllButton.heightAnchor).isActive = true
+    playShuffledButton.widthAnchor.constraint(equalTo: playShuffledButton.heightAnchor)
+      .isActive = true
+    let leading = UIView()
+    let trailing = UIView()
+    row.insertArrangedSubview(leading, at: 0)
+    row.addArrangedSubview(trailing)
+    leading.widthAnchor.constraint(equalTo: trailing.widthAnchor).isActive = true
+    row.distribution = .fill
+    row.spacing = 16
   }
 
   func activate() {

@@ -66,7 +66,7 @@ class CurrentlyPlayingTableCell: BasicTableCell {
 
   @IBAction
   func artworkPressed(_ sender: Any) {
-    rootView?.controlView?.displayPlaylistPressed()
+    // nothing, like the large artwork: the queue button switches between the two views
   }
 
   @IBAction

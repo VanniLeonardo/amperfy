@@ -36,6 +36,11 @@ open class EntityImageView: UIView {
 
   private var view: UIView!
 
+  /// The cover currently shown (the first one of a four cover grid)
+  public var displayedImage: UIImage? {
+    singleImage.isHidden ? quadImage1.image : singleImage.image
+  }
+
   private var quadImages: [LibraryEntityImage] {
     [
       quadImage1,

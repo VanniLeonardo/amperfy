@@ -20,7 +20,6 @@
 //
 
 import AmperfyKit
-import MessageUI
 import SwiftUI
 
 // MARK: - SupportSettingsView
@@ -32,70 +31,38 @@ struct SupportSettingsView: View {
 
   let splitPercentage = 0.15
 
-  @State
-  var result: Result<MFMailComposeResult, Error>? = nil
-  @State
-  var isShowingMailView = false
+  private func open(_ address: String) {
+    if let url = URL(string: address) {
+      UIApplication.shared.open(url)
+    }
+  }
 
   var body: some View {
     ZStack {
       SettingsList {
+        SettingsSection(
+          content: {
+            SettingsButtonRow(title: "LeoMusique on GitHub", splitPercentage: splitPercentage) {
+              open("https://github.com/VanniLeonardo/amperfy")
+            }
+            SettingsButtonRow(title: "leonardovanni.com", splitPercentage: splitPercentage) {
+              open("https://www.leonardovanni.com")
+            }
+          },
+          footer: "LeoMusique is built on Amperfy (github.com/BLeeEZ/amperfy)."
+        )
+
         SettingsSection {
-          SettingsButtonRow(
-            title: "Report an issue on GitHub",
-            splitPercentage: splitPercentage
-          ) {
-            if let url = URL(string: "https://github.com/BLeeEZ/amperfy/issues") {
-              UIApplication.shared.open(url)
-            }
-          }
-          SettingsButtonRow(
-            title: "Send issue or feedback to developer",
-            splitPercentage: splitPercentage
-          ) {
-            if MFMailComposeViewController.canSendMail() {
-              isShowingMailView.toggle()
-            } else {
-              appDelegate.eventLogger.info(
-                topic: "Email Info",
-                statusCode: .emailError,
-                message: "Email is not configured in settings app or Amperfy is not able to send an email.",
-                displayPopup: true
-              )
-            }
-          }
           ShareLink(
             item: AmperfyLogExport(),
             preview: SharePreview(AmperfyLogExport.fileName)
           ) {
             Text("Export log")
           }
-        }
-
-        SettingsSection {
           NavigationLink(value: Destination.eventLog) {
             Text("Event Log")
           }
         }
-      }
-      .sheet(isPresented: $isShowingMailView) {
-        MailView(
-          result: $result,
-          subject: "Amperfy support",
-          messageBody: """
-          \nPlease describe your issue.
-          \nFeedback is always welcome too.
-          \n
-          \n
-          --- Please don't remove the attachment ---
-          """,
-          recipients: ["amperfy@familie-zimba.de"],
-          attachments: [MailAttachment(
-            data: LogData.collectInformation(amperfyData: AmperKit.shared).asJSONData(),
-            mimeType: "application/json",
-            fileName: AmperfyLogExport.fileName
-          )]
-        )
       }
     }
     .navigationTitle("Support")

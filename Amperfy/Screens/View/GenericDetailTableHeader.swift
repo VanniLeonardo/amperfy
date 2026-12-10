@@ -20,6 +20,7 @@
 //
 
 import AmperfyKit
+import DominantColors
 import UIKit
 
 // MARK: - DetailHeaderConfiguration
@@ -76,6 +77,48 @@ class GenericDetailTableHeader: UIView {
     titlePlayButtonContainerHeightCompact - LibraryElementDetailTableHeaderView.frameHeight
 
   private var config: DetailHeaderConfiguration?
+
+  private let coverGradient = CAGradientLayer()
+  private var coverGradientImage: UIImage?
+  /// The gradient starts this far above the header, so the colour also fills the space under
+  /// the navigation bar and stays when the list is pulled down
+  private static let coverGradientOverhang: CGFloat = 800
+
+  /// The cover's main colour behind the header, fading out towards the list
+  /// shortcut: follows the cover only when the header refreshes, observe artwork downloads if a
+  /// cover that arrives late keeps the placeholder's colour
+  private func refreshCoverGradient() {
+    let image = entityImage.displayedImage
+    guard image !== coverGradientImage || coverGradient.superlayer == nil else { return }
+    coverGradientImage = image
+    let color = (try? image?.dominantColors(max: 2))?.first ?? .clear
+    coverGradient.colors = [
+      color.withAlphaComponent(0.55).cgColor,
+      color.withAlphaComponent(0.55).cgColor,
+      color.withAlphaComponent(0.0).cgColor,
+    ]
+    if coverGradient.superlayer == nil {
+      layer.insertSublayer(coverGradient, at: 0)
+    }
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let overhang = Self.coverGradientOverhang
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    coverGradient.frame = CGRect(
+      x: 0,
+      y: -overhang,
+      width: bounds.width,
+      height: bounds.height + overhang
+    )
+    // full colour down to the top of the header, then fading to nothing at its bottom
+    coverGradient.locations = [0, NSNumber(value: overhang / (bounds.height + overhang)), 1]
+    CATransaction.commit()
+    refreshCoverGradient()
+  }
 
   public static func createTableHeader(configuration: DetailHeaderConfiguration)
     -> GenericDetailTableHeader? {
@@ -175,6 +218,7 @@ class GenericDetailTableHeader: UIView {
     }
 
     playShuffleInfoView?.refresh()
+    refreshCoverGradient()
   }
 
   func applyTraitCollectionChange() {

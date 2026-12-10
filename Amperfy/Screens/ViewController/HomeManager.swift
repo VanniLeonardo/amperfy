@@ -96,6 +96,43 @@ class HomeManager: NSObject {
     self.eventLogger = eventLogger
     self.orderedVisibleSections = storage.settings.accounts
       .getSetting(account.info).read.homeSections
+    super.init()
+    offerMadeForYouOnce()
+  }
+
+  /// Home layouts saved before Made for You existed get it at the top, one time only, so hiding
+  /// it afterwards sticks
+  private func offerMadeForYouOnce() {
+    let key = "home.madeForYou.offered"
+    guard !UserDefaults.standard.bool(forKey: key) else { return }
+    UserDefaults.standard.set(true, forKey: key)
+    guard !orderedVisibleSections.contains(.madeForYou) else { return }
+    orderedVisibleSections.insert(.madeForYou, at: 0)
+    let visible = orderedVisibleSections
+    storage.settings.accounts.updateSetting(account.info) { accountSettings in
+      accountSettings.homeSections = visible
+      accountSettings.homeSectionOrder = [.madeForYou] + accountSettings.homeSectionOrder
+        .filter { $0 != .madeForYou }
+    }
+  }
+
+  /// The playlists the server makes for this listener, shown in this order; missing ones are
+  /// left out
+  static let madeForYouPlaylistNames = [
+    "Discover Weekly",
+    "Liked from Discover",
+    "On Repeat",
+    "Forgotten Favourites",
+    "Recently Added",
+    "Never Played",
+  ]
+
+  func updateMadeForYou() {
+    let playlists = storage.main.library.getPlaylists(for: account)
+    data[.madeForYou] = Self.madeForYouPlaylistNames
+      .compactMap { name in playlists.first(where: { $0.name == name }) }
+      .compactMap { HomeItem(section: .madeForYou, playableContainable: $0) }
+    applySnapshotCB?()
   }
 
   func createFetchController() {
@@ -158,7 +195,10 @@ class HomeManager: NSObject {
       }
     }
 
-    if orderedVisibleSections.contains(where: { $0 == .lastTimePlayedPlaylists }) {
+    // shortcut: Made for You refreshes when the 20 most recently played playlists change,
+    // give it its own controller if a library has many more playlists than that
+    if orderedVisibleSections
+      .contains(where: { $0 == .lastTimePlayedPlaylists || $0 == .madeForYou }) {
       playlistsLastTimePlayedFetchController = PlaylistFetchedResultsController(
         coreDataCompanion: storage.main, account: account,
         sortType: .lastPlayed,
@@ -171,6 +211,7 @@ class HomeManager: NSObject {
         playlistSearchCategory: isOfflineMode ? .cached : .all
       )
       updatePlaylistsLastTimePlayed()
+      updateMadeForYou()
     } else {
       playlistsLastTimePlayedFetchController?.delegate = nil
       playlistsLastTimePlayedFetchController = nil
@@ -248,7 +289,8 @@ class HomeManager: NSObject {
         }
       }
     }
-    if orderedVisibleSections.contains(where: { $0 == .lastTimePlayedPlaylists }) {
+    if orderedVisibleSections
+      .contains(where: { $0 == .lastTimePlayedPlaylists || $0 == .madeForYou }) {
       Task { @MainActor in do {
         try await self.getMeta(self.account.info).librarySyncer
           .syncDownPlaylistsWithoutSongs()
@@ -404,6 +446,7 @@ extension HomeManager: @preconcurrency NSFetchedResultsControllerDelegate {
         updateAlbumsNewest()
       } else if controller == playlistsLastTimePlayedFetchController?.fetchResultsController {
         updatePlaylistsLastTimePlayed()
+        updateMadeForYou()
       } else if controller == podcastEpisodesFetchedController?.fetchResultsController {
         updatePodcastEpisodesNewest()
       } else if controller == podcastsFetchedController?.fetchResultsController {

@@ -83,7 +83,7 @@ class PlayableTableCell: BasicTableCell {
   private var ratingStackView: UIStackView?
   private var ratingStarViews: [UIImageView] = []
 
-  static var rowHeight: CGFloat { scaledRowHeight(contentHeight: 48.0) }
+  static var rowHeight: CGFloat { scaledRowHeight(contentHeight: 56.0) }
   /// The artwork is square and as high as the row content (see xib)
   static var artworkSize: CGFloat { rowHeight - margin.top - margin.bottom }
 
@@ -358,6 +358,7 @@ class PlayableTableCell: BasicTableCell {
     }
 
     refreshSubtitleColor()
+    refreshTitleColor()
     refreshCacheAndDuration(userSettings: userSettings)
 
     // Update rating display for songs (only if setting is enabled)
@@ -452,6 +453,16 @@ class PlayableTableCell: BasicTableCell {
     if isDurationVisible {
       durationLabel.text = playable.duration.asColonDurationString
     }
+  }
+
+  /// The playing song's title in the theme colour (not in the player's own queue, where the
+  /// playing song has its own place)
+  private func refreshTitleColor() {
+    let isPlaying = playerIndexCb == nil && playable != nil &&
+      playable == appDelegate.player.currentlyPlaying
+    titleLabel.textColor = isPlaying ?
+      appDelegate.storage.settings.accounts.getSetting(playable?.account?.info).read
+      .themePreference.asColor : .label
   }
 
   private func refreshSubtitleColor() {
@@ -597,18 +608,21 @@ class PlayableTableCell: BasicTableCell {
 
   @objc
   private func playerPlay(notification: Notification) {
+    refreshTitleColor()
     guard isHovered else { return }
     refreshHoverStyle()
   }
 
   @objc
   private func playerPause(notification: Notification) {
+    refreshTitleColor()
     guard isHovered else { return }
     refreshHoverStyle()
   }
 
   @objc
   private func playerStop(notification: Notification) {
+    refreshTitleColor()
     guard isHovered else { return }
     refreshHoverStyle()
   }
