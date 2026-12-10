@@ -95,6 +95,94 @@ class PlayerControlView: UIView {
     action: #selector(notForMePressed)
   )
 
+  private lazy var lyricsButton = createOptionsRowButton(
+    image: UIImage.lyrics,
+    action: #selector(lyricsPressed)
+  )
+
+  private func createControlRowButton(action: Selector) -> UIButton {
+    let button = UIButton(type: .system)
+    button.setPreferredSymbolConfiguration(
+      UIImage.SymbolConfiguration(pointSize: PlayerUIHandler.bigButtonImagePointSize),
+      forImageIn: .normal
+    )
+    button.addTarget(self, action: action, for: .touchUpInside)
+    return button
+  }
+
+  private lazy var shuffleButton = createControlRowButton(action: #selector(shufflePressed))
+  private lazy var repeatButton = createControlRowButton(action: #selector(repeatPressed))
+
+  private var themeColor: UIColor {
+    appDelegate.storage.settings.accounts.activeSetting.read.themePreference.asColor
+  }
+
+  @objc
+  private func shufflePressed() {
+    playerHandler?.shuffleButtonPushed()
+    refreshShuffleAndRepeat()
+  }
+
+  @objc
+  private func repeatPressed() {
+    playerHandler?.repeatButtonPushed()
+    refreshShuffleAndRepeat()
+  }
+
+  /// Shuffle left of the transport buttons, repeat right of them; in the theme colour while on
+  private func refreshShuffleAndRepeat() {
+    let isMusic = player.playerMode == .music
+    shuffleButton.isHidden = !isMusic
+    repeatButton.isHidden = !isMusic
+
+    shuffleButton.setImage(UIImage.shuffle, for: .normal)
+    shuffleButton.tintColor = player.isShuffle ? themeColor : .label
+    shuffleButton.isEnabled = appDelegate.storage.settings.user.isPlayerShuffleButtonEnabled
+    shuffleButton.accessibilityLabel = player.isShuffle ? "Shuffle On" : "Shuffle Off"
+
+    switch player.repeatMode {
+    case .off:
+      repeatButton.setImage(UIImage.repeatAll, for: .normal)
+      repeatButton.accessibilityLabel = "Repeat Off"
+    case .all:
+      repeatButton.setImage(UIImage.repeatAll, for: .normal)
+      repeatButton.accessibilityLabel = "Repeat All"
+    case .single:
+      repeatButton.setImage(UIImage.repeatOne, for: .normal)
+      repeatButton.accessibilityLabel = "Repeat One"
+    }
+    repeatButton.tintColor = player.repeatMode == .off ? .label : themeColor
+  }
+
+  private var isLyricsShown: Bool {
+    appDelegate.storage.settings.user.isPlayerLyricsDisplayed &&
+      appDelegate.storage.settings.user.playerDisplayStyle == .large
+  }
+
+  @objc
+  private func lyricsPressed() {
+    if isLyricsShown {
+      appDelegate.storage.settings.user.isPlayerLyricsDisplayed = false
+      rootView?.largeCurrentlyPlayingView?.display(element: .artwork)
+    } else {
+      appDelegate.storage.settings.user.isPlayerLyricsDisplayed = true
+      appDelegate.storage.settings.user.isPlayerVisualizerDisplayed = false
+      rootView?.largeCurrentlyPlayingView?.display(element: .lyrics)
+      if appDelegate.storage.settings.user.playerDisplayStyle != .large {
+        displayPlaylistPressed() // lyrics live in the large view: leave the queue
+      }
+    }
+    refreshLyricsButton()
+  }
+
+  private func refreshLyricsButton() {
+    // same rule as LargeCurrentlyPlayingPlayerView.isLyricsButtonAllowedToDisplay
+    lyricsButton.isHidden = player.playerMode != .music ||
+      !appDelegate.storage.settings.accounts.availableApiTypes.contains(.subsonic)
+    lyricsButton.tintColor = isLyricsShown ? themeColor : .label
+    lyricsButton.accessibilityLabel = isLyricsShown ? "Hide Lyrics" : "Show Lyrics"
+  }
+
   /// Tells the server the current song is unwanted (it deletes a Discover pick) and skips it
   @objc
   private func notForMePressed() {
@@ -168,6 +256,16 @@ class PlayerControlView: UIView {
     optionsButton.accessibilityLabel = "Player Options"
     optionsStackView.insertArrangedSubview(quickAddButton, at: 0)
     optionsStackView.insertArrangedSubview(notForMeButton, at: 1)
+    if let queueIndex = optionsStackView.arrangedSubviews.firstIndex(where: { $0 === displayPlaylistButton }) {
+      optionsStackView.insertArrangedSubview(lyricsButton, at: queueIndex)
+    }
+    // volume and the music/podcast switch moved into the options menu to make room
+    volumeButton.isHidden = true
+    playerModeButton.isHidden = true
+    if let controlStackView = playButton.superview as? UIStackView {
+      controlStackView.insertArrangedSubview(shuffleButton, at: 0)
+      controlStackView.addArrangedSubview(repeatButton)
+    }
     refreshPlayer()
     playerHandler?.refreshPlayerOptions(
       optionsButton: optionsButton,
@@ -265,7 +363,7 @@ class PlayerControlView: UIView {
     if let popoverPresentationController = popoverContentController.popoverPresentationController {
       popoverPresentationController.permittedArrowDirections = .down
       popoverPresentationController.delegate = popoverContentController
-      popoverPresentationController.sourceView = volumeButton
+      popoverPresentationController.sourceView = optionsButton
       rootView?.present(
         popoverContentController,
         animated: true,
@@ -278,6 +376,7 @@ class PlayerControlView: UIView {
   func displayPlaylistPressed() {
     rootView?.switchDisplayStyleOptionPersistent()
     playerHandler?.refreshDisplayPlaylistButton(displayPlaylistButton: displayPlaylistButton)
+    refreshLyricsButton()
     playerHandler?.refreshPlayerOptions(
       optionsButton: optionsButton,
       menuCreateCB: createPlayerOptionsMenu
@@ -315,6 +414,8 @@ class PlayerControlView: UIView {
     )
     playerHandler?.refreshPrevNextButtons(previousButton: previousButton, nextButton: nextButton)
     playerHandler?.refreshDisplayPlaylistButton(displayPlaylistButton: displayPlaylistButton)
+    refreshShuffleAndRepeat()
+    refreshLyricsButton()
     refreshPlayerModeChangeButton()
   }
 
@@ -378,27 +479,18 @@ class PlayerControlView: UIView {
     menuActions.append(appDelegate.createSleepTimerMenu(refreshCB: nil))
     menuActions.append(createPlaybackRateMenu())
 
-    if rootView?.largeCurrentlyPlayingView?.isLyricsButtonAllowedToDisplay ?? false {
-      if !appDelegate.storage.settings.user.isPlayerLyricsDisplayed ||
-        appDelegate.storage.settings.user.playerDisplayStyle != .large {
-        let showLyricsAction = UIAction(title: "Show Lyrics", image: .lyrics, handler: { _ in
-          if !self.appDelegate.storage.settings.user.isPlayerLyricsDisplayed {
-            self.appDelegate.storage.settings.user.isPlayerLyricsDisplayed.toggle()
-            self.appDelegate.storage.settings.user.isPlayerVisualizerDisplayed = false
-            self.rootView?.largeCurrentlyPlayingView?.display(element: .lyrics)
-          }
-          if self.appDelegate.storage.settings.user.playerDisplayStyle != .large {
-            self.displayPlaylistPressed()
-          }
-        })
-        menuActions.append(showLyricsAction)
-      } else {
-        let hideLyricsAction = UIAction(title: "Hide Lyrics", image: .lyrics, handler: { _ in
-          self.appDelegate.storage.settings.user.isPlayerLyricsDisplayed.toggle()
-          self.rootView?.largeCurrentlyPlayingView?.display(element: .artwork)
-        })
-        menuActions.append(hideLyricsAction)
-      }
+    menuActions.append(UIAction(title: "Volume", image: .volumeMax, handler: { _ in
+      self.showVolumeSliderMenu()
+    }))
+    if player.podcastItemCount > 0 || player.playerMode == .podcast {
+      let isMusic = player.playerMode == .music
+      menuActions.append(UIAction(
+        title: isMusic ? "Switch to Podcasts" : "Switch to Music",
+        image: isMusic ? UIImage.podcast : UIImage.musicalNotes,
+        handler: { _ in
+          self.playerModeChangePressed(self)
+        }
+      ))
     }
 
     if !appDelegate.storage.settings.user.isPlayerVisualizerDisplayed ||
@@ -411,6 +503,7 @@ class PlayerControlView: UIView {
             self.appDelegate.storage.settings.user.isPlayerVisualizerDisplayed = true
             self.appDelegate.storage.settings.user.isPlayerLyricsDisplayed = false
             self.rootView?.largeCurrentlyPlayingView?.display(element: .visualizer)
+            self.refreshLyricsButton()
           }
           if self.appDelegate.storage.settings.user.playerDisplayStyle != .large {
             self.displayPlaylistPressed()
@@ -486,16 +579,6 @@ class PlayerControlView: UIView {
   }
 
   func refreshPlayerModeChangeButton() {
-    playerModeButton.isHidden = appDelegate.player.podcastItemCount == 0 && appDelegate.player
-      .playerMode != .podcast
-    switch player.playerMode {
-    case .music:
-      playerModeButton.setImage(UIImage.musicalNotes, for: .normal)
-      playerModeButton.accessibilityLabel = "Player Mode: Music"
-    case .podcast:
-      playerModeButton.setImage(UIImage.podcast, for: .normal)
-      playerModeButton.accessibilityLabel = "Player Mode: Podcast"
-    }
     let quickAddName = appDelegate.storage.settings.user.quickAddPlaylistName
     quickAddButton.isHidden = quickAddName.isEmpty || player.playerMode != .music
     quickAddButton.accessibilityLabel = "Add to \(quickAddName)"
@@ -544,9 +627,13 @@ extension PlayerControlView: MusicPlayable {
 
   func didArtworkChange() {}
 
-  func didShuffleChange() {}
+  func didShuffleChange() {
+    refreshShuffleAndRepeat()
+  }
 
-  func didRepeatChange() {}
+  func didRepeatChange() {
+    refreshShuffleAndRepeat()
+  }
 
   func didPlaybackRateChange() {}
 }

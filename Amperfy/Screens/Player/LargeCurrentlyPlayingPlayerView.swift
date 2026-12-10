@@ -242,6 +242,7 @@ class LargeCurrentlyPlayingPlayerView: UIView, UIGestureRecognizerDelegate {
     // Toggle back to artwork when lyrics are tapped
     appDelegate.storage.settings.user.isPlayerLyricsDisplayed = false
     display(element: .artwork)
+    rootView?.controlView?.refreshView()
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch)
@@ -455,7 +456,7 @@ class LargeCurrentlyPlayingPlayerView: UIView, UIGestureRecognizerDelegate {
 
   @IBAction
   func artworkPressed(_ sender: Any) {
-    rootView?.controlView?.displayPlaylistPressed()
+    // nothing: the queue has its own button, and a stray tap here used to flip the whole player
   }
 
   @IBAction

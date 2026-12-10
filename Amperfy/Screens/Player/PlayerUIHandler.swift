@@ -50,7 +50,12 @@ class PlayerUIHandler: NSObject {
     self.style = style
   }
 
+  private func tap() {
+    Haptics.light.vibrate(isHapticsEnabled: appDelegate.storage.settings.user.isHapticsEnabled)
+  }
+
   func playButtonPushed() {
+    tap()
     player.togglePlayPause()
   }
 
@@ -63,6 +68,7 @@ class PlayerUIHandler: NSObject {
   }
 
   func previousButtonPushed() {
+    tap()
     switch player.playerMode {
     case .music:
       player.playPreviousOrReplay()
@@ -72,6 +78,7 @@ class PlayerUIHandler: NSObject {
   }
 
   func nextButtonPushed() {
+    tap()
     switch player.playerMode {
     case .music:
       player.playNext()

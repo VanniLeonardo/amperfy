@@ -668,6 +668,11 @@ class MiniPlayerView: UIView {
     let miniPlayerGotTouchedView = UIView()
     let tapGesture = UITapGestureRecognizer(target: self, action: #selector(miniPlayerGotTouched))
     addGestureRecognizer(tapGesture)
+    for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+      let swipe = UISwipeGestureRecognizer(target: self, action: #selector(miniPlayerGotSwiped))
+      swipe.direction = direction
+      addGestureRecognizer(swipe)
+    }
     miniPlayerGotTouchedView.translatesAutoresizingMaskIntoConstraints = false
     miniPlayerGotTouchedView.isAccessibilityElement = true
     miniPlayerGotTouchedView.accessibilityLabel = "Open Player"
@@ -753,6 +758,16 @@ class MiniPlayerView: UIView {
   @objc
   private func miniPlayerGotTouched(_ recognizer: UITapGestureRecognizer) {
     openPlayerView()
+  }
+
+  /// Same directions as on the full player's artwork: left for the next song, right for the previous
+  @objc
+  private func miniPlayerGotSwiped(_ recognizer: UISwipeGestureRecognizer) {
+    if recognizer.direction == .left {
+      playerHandler?.nextButtonPushed()
+    } else {
+      playerHandler?.previousButtonPushed()
+    }
   }
 
   public func openPlayerView(completion: (() -> ())? = nil) {
