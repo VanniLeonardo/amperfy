@@ -91,7 +91,7 @@ class TabBarVC: UITabBarController {
       identifier: "Tabs.Library",
       children: libraryTabs
     ) { tab in
-      AppStoryboard.Main.segueToLibrary(account: self.account)
+      LibraryChipsVC(account: self.account)
     }
     libraryGroup!.managingNavigationController = OfflineIndicatingNavigationController()
     libraryGroup!.allowsReordering = true

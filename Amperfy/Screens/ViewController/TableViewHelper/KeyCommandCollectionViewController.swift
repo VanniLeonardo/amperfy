@@ -27,6 +27,12 @@ class KeyCommandCollectionViewController: UICollectionViewController {
   lazy var collectionViewKeyCommandsController =
     CollectionViewKeyCommandsController(collectionView: collectionView)
 
+  /// Embedded in the Library screen (filter chips above the list) the list fills that screen's
+  /// navigation bar with its search field and buttons
+  override var navigationItem: UINavigationItem {
+    (parent as? LibraryChipsVC)?.navigationItem ?? super.navigationItem
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     setNavBarTitle(title: sceneTitle ?? "")

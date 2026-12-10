@@ -26,6 +26,12 @@ import UIKit
 class KeyCommandTableViewController: UITableViewController {
   lazy var tableViewKeyCommandsController = TableViewKeyCommandsController(tableView: tableView)
 
+  /// Embedded in the Library screen (filter chips above the list) the list fills that screen's
+  /// navigation bar with its search field and buttons
+  override var navigationItem: UINavigationItem {
+    (parent as? LibraryChipsVC)?.navigationItem ?? super.navigationItem
+  }
+
   override func viewDidLoad() {
     guard let sceneTitle else { return }
     setNavBarTitle(title: sceneTitle)
