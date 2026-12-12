@@ -155,6 +155,9 @@ struct PlayerSettingsView: View {
               ForEach(playlistNames, id: \.self) { name in
                 Button(name) { settings.quickAddPlaylistName = name }
               }
+              if playlistNames.isEmpty {
+                Button("Open Playlists once to load them") {}.disabled(true)
+              }
             }
           }
           SettingsCheckBoxRow(

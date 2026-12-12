@@ -149,6 +149,10 @@ class EntityPreviewActionBuilder {
     if !ratingFavActions.isEmpty {
       menuActions.append(UIMenu(options: .displayInline, children: ratingFavActions))
     }
+    if isAddToPlaylist, let song = (entityContainer as? AbstractPlayable)?.asSong,
+       let playlist = QuickAdd.playlist(for: song, appDelegate: appDelegate) {
+      elementHandlingActions.append(createQuickAddAction(song: song, playlist: playlist))
+    }
     if isAddToPlaylist {
       elementHandlingActions.append(createAddToPlaylistAction())
     }
@@ -625,6 +629,17 @@ class EntityPreviewActionBuilder {
     }
   }
 
+  private func createQuickAddAction(song: Song, playlist: Playlist) -> UIAction {
+    let isIn = playlist.playables.contains(song)
+    return UIAction(
+      title: isIn ? "In \(playlist.name)" : "Add to \(playlist.name)",
+      image: isIn ? UIImage(systemName: "checkmark.circle.fill") : UIImage.playlistPlus,
+      attributes: isIn ? .disabled : []
+    ) { _ in
+      QuickAdd.add(song, appDelegate: self.appDelegate)
+    }
+  }
+
   private func createAddToPlaylistAction() -> UIAction {
     UIAction(title: "Add to Playlist", image: .playlistPlus) { action in
       guard !self.entityPlayables.isEmpty,
@@ -962,5 +977,46 @@ class EntityPreviewVC: UIViewController {
       for: entityContainer.account?.apiType.asServerApiType,
       details: DetailInfoType(type: .long, settings: appDelegate.storage.settings)
     )
+  }
+}
+
+// MARK: - QuickAdd
+
+/// One-tap add to the playlist picked in Settings > Playback > Quick Add Playlist.
+@MainActor
+enum QuickAdd {
+  /// The picked playlist of the song's own account, so it can never reach another person's playlist.
+  static func playlist(for song: Song, appDelegate: AppDelegate) -> Playlist? {
+    let name = appDelegate.storage.settings.user.quickAddPlaylistName
+    guard !name.isEmpty, let account = song.account else { return nil }
+    return appDelegate.storage.main.library.getPlaylists(for: account).first { $0.name == name }
+  }
+
+  /// `done` runs once the song is in the playlist, also when it already was.
+  static func add(_ song: Song, appDelegate: AppDelegate, done: (@MainActor () -> ())? = nil) {
+    let name = appDelegate.storage.settings.user.quickAddPlaylistName
+    guard appDelegate.storage.settings.user.isOnlineMode, let account = song.account,
+          let playlist = Self.playlist(for: song, appDelegate: appDelegate)
+    else {
+      appDelegate.eventLogger.info(topic: "Quick Add", message: "\"\(name)\" is not available")
+      return
+    }
+    Task { @MainActor in do {
+      let syncer = appDelegate.getMeta(account.info).librarySyncer
+      // the phone's copy of the playlist can be old: without this the song could be added twice
+      try await syncer.syncDown(playlist: playlist)
+      guard !playlist.playables.contains(song) else {
+        appDelegate.eventLogger.info(topic: "Quick Add", message: "Already in \"\(name)\"")
+        done?()
+        return
+      }
+      try await syncer.syncUpload(playlistToAddSongs: playlist, songs: [song])
+      playlist.append(playables: [song])
+      Haptics.success.vibrate(isHapticsEnabled: appDelegate.storage.settings.user.isHapticsEnabled)
+      appDelegate.eventLogger.info(topic: "Quick Add", message: "Added to \"\(name)\"")
+      done?()
+    } catch {
+      appDelegate.eventLogger.report(topic: "Playlist Add Songs", error: error)
+    }}
   }
 }

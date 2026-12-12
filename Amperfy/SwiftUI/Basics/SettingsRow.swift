@@ -66,7 +66,8 @@ struct SettingsRow<Content: View>: View {
           .layoutPriority(subtitle == nil ? 0 : 1)
         }
         Spacer()
-        detail()
+        // a menu's label would otherwise be squeezed to nothing by the explanation's priority
+        detail().fixedSize(horizontal: subtitle != nil, vertical: false)
       }
     } else {
       VStack(alignment: .leading) {
